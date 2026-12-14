@@ -3,6 +3,7 @@ package net.helcel.cowspent.util
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.util.Base64
 import android.util.Log
 import androidx.annotation.WorkerThread
@@ -16,6 +17,8 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.*
 import java.net.HttpURLConnection
+
+data class CospendPublicShare(val id: Int, val token: String, val label: String?)
 
 @WorkerThread
 class NextcloudClient(
@@ -85,13 +88,80 @@ class NextcloudClient(
         }
     }
 
+    @Throws(JSONException::class, IOException::class, TokenMismatchException::class, NextcloudHttpRequestFailedException::class)
+    fun getCospendProjectPublicShares(projectId: String): List<CospendPublicShare> {
+        val project = requestCospendApi(
+            "projects/${Uri.encode(projectId)}",
+            METHOD_GET
+        )
+        val shares = project.getJSONArray("shares")
+        return buildList {
+            for (index in 0 until shares.length()) {
+                val share = shares.getJSONObject(index)
+                if (share.optString("type") == "l" && !share.isNull("userid")) {
+                    val token = share.getString("userid")
+                    if (token.isNotBlank()) {
+                        add(
+                            CospendPublicShare(
+                                id = share.getInt("id"),
+                                token = token,
+                                label = if (share.isNull("label")) null else share.getString("label")
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Throws(JSONException::class, IOException::class, TokenMismatchException::class, NextcloudHttpRequestFailedException::class)
+    fun createCospendProjectPublicShare(projectId: String): List<CospendPublicShare> {
+        requestCospendApi(
+            "projects/${Uri.encode(projectId)}/public-share",
+            METHOD_POST,
+            JSONObject().put("accessLevel", 2)
+        )
+        return getCospendProjectPublicShares(projectId)
+    }
+
+    private fun requestCospendApi(path: String, method: String, params: JSONObject? = null): JSONObject {
+        val target = "/ocs/v2.php/apps/cospend/api/v1/$path"
+        val response = if (nextcloudAPI != null) {
+            val queryParams = ArrayList<QueryParam>()
+            if (params != null) {
+                val keys = params.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    queryParams.add(QueryParam(key, params.getString(key)))
+                }
+            }
+            requestServerWithSSO(
+                nextcloudAPI,
+                target,
+                method,
+                queryParams.takeIf { it.isNotEmpty() },
+                isOCSRequest = true,
+                logResponse = false
+            ).content
+        } else {
+            requestServer(target, method, params, null, needLogin = true, isOCSRequest = true).content
+        }
+        val ocs = JSONObject(response).getJSONObject("ocs")
+        val meta = ocs.getJSONObject("meta")
+        if (meta.optString("status") != "ok") {
+            throw IOException(meta.optString("message").ifBlank { "Cospend API request failed" })
+        }
+        return ocs.getJSONObject("data")
+    }
+
     @Throws(TokenMismatchException::class, NextcloudHttpRequestFailedException::class)
     internal fun requestServerWithSSO(
         nextcloudAPI: NextcloudAPI,
         target: String,
         method: String,
         params: Collection<QueryParam>?,
-        isOCSRequest: Boolean
+        isOCSRequest: Boolean,
+        logResponse: Boolean = true
     ): VersatileProjectSyncClient.ResponseData {
         var finalTarget = target
         if (finalTarget.contains("/ocs/v2.php") && !finalTarget.contains("format=json")) {
@@ -103,6 +173,7 @@ class NextcloudClient(
             val acceptHeader: MutableList<String> = ArrayList()
             acceptHeader.add("application/json")
             headers["Accept"] = acceptHeader
+            headers["OCS-APIRequest"] = listOf("true")
         }
         val nextcloudRequest: NextcloudRequest = if (params == null) {
             NextcloudRequest.Builder()
@@ -126,7 +197,9 @@ class NextcloudClient(
             while (rd.readLine().also { line = it } != null) {
                 result.append(line)
             }
-            Log.d(javaClass.simpleName, "RES $result")
+            if (logResponse) {
+                Log.d(javaClass.simpleName, "RES $result")
+            }
             inputStream.close()
         } catch (e: TokenMismatchException) {
             Log.d(javaClass.simpleName, "Mismatcho SSO server request error $e")

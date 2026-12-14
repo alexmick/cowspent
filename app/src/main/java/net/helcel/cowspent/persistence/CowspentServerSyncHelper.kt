@@ -33,6 +33,7 @@ import net.helcel.cowspent.model.DBBill
 import net.helcel.cowspent.model.DBMember
 import net.helcel.cowspent.model.DBProject
 import net.helcel.cowspent.model.ProjectType
+import net.helcel.cowspent.util.CospendPublicShare
 import net.helcel.cowspent.util.CospendClientUtil.LoginStatus
 import net.helcel.cowspent.util.ICallback
 import net.helcel.cowspent.util.IProjectCreationCallback
@@ -1553,6 +1554,26 @@ class CowspentServerSyncHelper private constructor(private val dbHelper: Cowspen
             val password = preferences.getString(AccountActivity.SETTINGS_PASSWORD, AccountActivity.DEFAULT_SETTINGS) ?: ""
             NextcloudClient(url, username, password, null, appContext)
         }
+    }
+
+    @WorkerThread
+    @Throws(IOException::class, JSONException::class, TokenMismatchException::class, NextcloudHttpRequestFailedException::class)
+    fun getCospendPublicShares(project: DBProject): List<CospendPublicShare> {
+        if (!canCreateAuthenticatedProject(project)) {
+            throw IOException("Public links can only be managed for projects on the configured Nextcloud server")
+        }
+        val client = createNextcloudClient() ?: throw IOException("The Nextcloud account is unavailable")
+        return client.getCospendProjectPublicShares(project.remoteId)
+    }
+
+    @WorkerThread
+    @Throws(IOException::class, JSONException::class, TokenMismatchException::class, NextcloudHttpRequestFailedException::class)
+    fun createCospendPublicShare(project: DBProject): List<CospendPublicShare> {
+        if (!canCreateAuthenticatedProject(project)) {
+            throw IOException("Public links can only be managed for projects on the configured Nextcloud server")
+        }
+        val client = createNextcloudClient() ?: throw IOException("The Nextcloud account is unavailable")
+        return client.createCospendProjectPublicShare(project.remoteId)
     }
 
     private inner class SyncAccountProjectsTask {

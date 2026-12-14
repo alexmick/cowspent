@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Button
 import androidx.compose.material.ContentAlpha
+import androidx.compose.material.CircularProgressIndicator
 import androidx.compose.material.Icon
 import androidx.compose.material.IconButton
 import androidx.compose.material.LocalContentAlpha
@@ -35,7 +36,12 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,14 +59,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import com.google.zxing.WriterException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import net.helcel.cowspent.R
 import net.helcel.cowspent.model.DBProject
 import net.helcel.cowspent.model.ProjectType
+import net.helcel.cowspent.util.CospendPublicShare
 import net.helcel.cowspent.util.ColorUtils
 
 @Composable
 fun ProjectShareDialogContent(
     proj: DBProject,
+    onLoadPublicShares: suspend (DBProject) -> List<CospendPublicShare>,
+    onCreatePublicShare: suspend (DBProject) -> List<CospendPublicShare>,
     onShare: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -104,21 +115,38 @@ fun ProjectShareDialogContent(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(24.dp)
             ) {
-                ShareCard(
-                    title = stringResource(R.string.title_share_web),
-                    url = publicWebUrl,
-                    description = stringResource(R.string.msg_share_web),
-                    onUrlClick = {
-                        val i = Intent(Intent.ACTION_VIEW).apply {
-                            data = publicWebUrl.toUri()
+                if (proj.type == ProjectType.COSPEND) {
+                    CospendPublicShareSection(
+                        project = proj,
+                        onLoadPublicShares = onLoadPublicShares,
+                        onCreatePublicShare = onCreatePublicShare,
+                        onOpenUrl = { url ->
+                            context.startActivity(Intent(Intent.ACTION_VIEW).apply {
+                                data = url.toUri()
+                            })
+                        },
+                        onCopyUrl = { url ->
+                            clipboardManager.setText(AnnotatedString(url))
+                            Toast.makeText(context, R.string.msg_link_copied, Toast.LENGTH_SHORT).show()
                         }
-                        context.startActivity(i)
-                    },
-                    onCopyClick = {
-                        clipboardManager.setText(AnnotatedString(publicWebUrl))
-                        Toast.makeText(context, R.string.msg_link_copied, Toast.LENGTH_SHORT).show()
-                    }
-                )
+                    )
+                } else {
+                    ShareCard(
+                        title = stringResource(R.string.title_share_web),
+                        url = publicWebUrl,
+                        description = stringResource(R.string.msg_share_web),
+                        onUrlClick = {
+                            val i = Intent(Intent.ACTION_VIEW).apply {
+                                data = publicWebUrl.toUri()
+                            }
+                            context.startActivity(i)
+                        },
+                        onCopyClick = {
+                            clipboardManager.setText(AnnotatedString(publicWebUrl))
+                            Toast.makeText(context, R.string.msg_link_copied, Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                }
 
                 ShareCard(
                     title = stringResource(R.string.title_share_qr),
@@ -141,6 +169,114 @@ fun ProjectShareDialogContent(
                 onShare = { onShare(shareUrl) },
                 onDismiss = onDismiss
             )
+        }
+    }
+}
+
+@Composable
+private fun CospendPublicShareSection(
+    project: DBProject,
+    onLoadPublicShares: suspend (DBProject) -> List<CospendPublicShare>,
+    onCreatePublicShare: suspend (DBProject) -> List<CospendPublicShare>,
+    onOpenUrl: (String) -> Unit,
+    onCopyUrl: (String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var shares by remember(project.id) { mutableStateOf<List<CospendPublicShare>?>(null) }
+    var isLoading by remember(project.id) { mutableStateOf(false) }
+    var isCreating by remember(project.id) { mutableStateOf(false) }
+    var errorMessage by remember(project.id) { mutableStateOf<String?>(null) }
+
+    val loadShares: suspend () -> Unit = {
+        isLoading = true
+        errorMessage = null
+        try {
+            shares = onLoadPublicShares(project)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            errorMessage = e.localizedMessage ?: "Unknown error"
+        } finally {
+            isLoading = false
+        }
+    }
+
+    LaunchedEffect(project.id) {
+        loadShares()
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.title_share_web).uppercase(),
+            style = MaterialTheme.typography.subtitle1,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colors.onSurface
+        )
+
+        if (isLoading) {
+            CircularProgressIndicator()
+        }
+
+        errorMessage?.let {
+            Text(
+                text = stringResource(R.string.msg_public_links_error, it),
+                color = MaterialTheme.colors.error
+            )
+        }
+
+        val currentShares = shares
+        if (currentShares != null) {
+            if (currentShares.isEmpty()) {
+                Text(stringResource(R.string.msg_no_public_links))
+            } else {
+                currentShares.forEach { share ->
+                    val url = project.getPublicShareWebUrl(share.token)
+                    ShareCard(
+                        title = share.label?.takeIf { it.isNotBlank() }
+                            ?: stringResource(R.string.title_public_link),
+                        url = url,
+                        description = stringResource(R.string.msg_share_web),
+                        onUrlClick = { onOpenUrl(url) },
+                        onCopyClick = { onCopyUrl(url) }
+                    )
+                }
+            }
+
+            Button(
+                onClick = {
+                    scope.launch {
+                        isCreating = true
+                        errorMessage = null
+                        try {
+                            shares = onCreatePublicShare(project)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            errorMessage = e.localizedMessage ?: "Unknown error"
+                        } finally {
+                            isCreating = false
+                        }
+                    }
+                },
+                enabled = !isLoading && !isCreating
+            ) {
+                Text(
+                    stringResource(
+                        if (isCreating) R.string.msg_creating_public_link
+                        else R.string.action_create_public_link
+                    )
+                )
+            }
+        } else if (!isLoading) {
+            OutlinedButton(
+                onClick = { scope.launch { loadShares() } },
+                enabled = !isCreating
+            ) {
+                Text(stringResource(R.string.action_retry))
+            }
         }
     }
 }
@@ -280,6 +416,8 @@ fun ProjectShareDialogContentPreview() {
                 1, "Vacation", "", "vacation", null, null, null,
                 ProjectType.LOCAL, 0L, null, false, 0, null
             ),
+            onLoadPublicShares = { emptyList() },
+            onCreatePublicShare = { emptyList() },
             onShare = {},
             onDismiss = {}
         )

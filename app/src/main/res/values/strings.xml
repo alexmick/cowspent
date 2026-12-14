@@ -51,6 +51,7 @@
     <string name="title_add_payment_mode">Add Payment Mode</string>
     <string name="title_account">Nextcloud Account</string>
     <string name="title_share_web">Web link</string>
+    <string name="title_public_link">Public link</string>
     <string name="title_share_qr">Cowspent link</string>
     <string name="title_confirm">Are you sure?</string>
 
@@ -93,6 +94,11 @@
     <string name="msg_share_qr">Scan QR code or share the link to join.</string>
     <string name="msg_share_web">Link for web browser access.</string>
     <string name="msg_share_qr_warn">Share this link with a Cowspent user.</string>
+    <string name="msg_no_public_links">No public links have been created.</string>
+    <string name="msg_public_links_error">Could not manage public links: %1$s</string>
+    <string name="msg_creating_public_link">Creating public link...</string>
+    <string name="action_create_public_link">Create public link</string>
+    <string name="action_retry">Retry</string>
     <string name="msg_settle_intro">Settlement for %1$s:</string>
     <string name="msg_settle_sentence">%1$s owes %3$.2f to %2$s</string>
     <string name="msg_stats_intro">Stats for %1$s:</string>

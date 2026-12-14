@@ -67,6 +67,7 @@ import net.helcel.cowspent.model.DBProject
 import net.helcel.cowspent.model.ProjectType
 import net.helcel.cowspent.model.SectionItem
 import net.helcel.cowspent.persistence.CowspentSQLiteOpenHelper
+import net.helcel.cowspent.util.CospendPublicShare
 import net.helcel.cowspent.util.IRefreshBillsListCallback
 
 @OptIn(ExperimentalMaterialApi::class)
@@ -84,6 +85,8 @@ fun BillsListScreen(
     onAddProjectClick: () -> Unit,
     onAppSettingsClick: () -> Unit,
     onLabelBillsClick: () -> Unit,
+    onLoadPublicShares: suspend (DBProject) -> List<CospendPublicShare>,
+    onCreatePublicShare: suspend (DBProject) -> List<CospendPublicShare>,
     onRefresh: () -> Unit
 ) {
     val scaffoldState = rememberScaffoldState()
@@ -248,6 +251,8 @@ fun BillsListScreen(
             ) {
                 ProjectShareDialogContent(
                     proj = proj,
+                    onLoadPublicShares = onLoadPublicShares,
+                    onCreatePublicShare = onCreatePublicShare,
                     onShare = { shareUrl ->
                         val shareIntent = Intent().apply {
                             action = Intent.ACTION_SEND

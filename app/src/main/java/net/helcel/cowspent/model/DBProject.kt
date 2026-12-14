@@ -58,10 +58,20 @@ class DBProject(
     fun getPublicWebUrl(): String {
         val url = serverUrl ?: ""
         return if (url.contains("index.php/apps/cospend")) {
-            "$url/loginproject/$remoteId"
+            "$url/p/$remoteId"
         } else {
             "$url/$remoteId"
         }
+    }
+
+    fun getPublicShareWebUrl(token: String): String {
+        val url = (serverUrl ?: "").trimEnd('/')
+        val appUrl = if (url.contains("/index.php/apps/cospend")) {
+            url
+        } else {
+            "$url/index.php/apps/cospend"
+        }
+        return "$appUrl/s/$token"
     }
 
     companion object {

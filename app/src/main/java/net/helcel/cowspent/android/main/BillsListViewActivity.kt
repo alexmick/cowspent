@@ -288,6 +288,16 @@ class BillsListViewActivity :
                             labelBillsLauncher.launch(LabelBillsActivity.createIntent(this, selectedProjectId))
                         }
                     },
+                    onLoadPublicShares = { project ->
+                        withContext(Dispatchers.IO) {
+                            db.cowspentServerSyncHelper.getCospendPublicShares(project)
+                        }
+                    },
+                    onCreatePublicShare = { project ->
+                        withContext(Dispatchers.IO) {
+                            db.cowspentServerSyncHelper.createCospendPublicShare(project)
+                        }
+                    },
                     onRefresh = { synchronize(SyncTrigger.MANUAL) }
                 )
             }
